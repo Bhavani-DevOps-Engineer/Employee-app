@@ -1,0 +1,51 @@
+# Runs the whole app locally: database + backend API + frontend.
+# Start: docker compose up -d --build     Stop: docker compose down
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: employees
+      POSTGRES_USER: employee_app
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-devpassword}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5433:5432"        # 5433 on the laptop (5432 is used by Ubuntu's PostgreSQL)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U employee_app -d employees"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    image: employee-backend:local
+    environment:
+      DB_HOST: db          # the service name above = its hostname on the compose network
+      DB_PORT: "5432"      # port INSIDE the network, not the laptop port
+      DB_NAME: employees
+      DB_USER: employee_app
+      DB_PASSWORD: ${DB_PASSWORD:-devpassword}
+      APP_VERSION: local
+      LOG_LEVEL: INFO
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "5000:5000"
+
+  frontend:
+    build: ./frontend
+    image: employee-frontend:local
+    environment:
+      BACKEND_URL: http://backend:5000
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+
+volumes:
+  db-data:
