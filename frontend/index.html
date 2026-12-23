@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Employee Management</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 900px; margin: 30px auto; padding: 0 16px; color: #1f2937; }
+    h1 { margin-bottom: 4px; }
+    .status { font-size: 13px; color: #6b7280; margin-bottom: 20px; }
+    form { display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 8px; margin-bottom: 20px; }
+    input, button { padding: 8px; font-size: 14px; }
+    button { cursor: pointer; background: #2563eb; color: #fff; border: none; border-radius: 4px; }
+    button.secondary { background: #6b7280; }
+    button.danger { background: #dc2626; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid #e5e7eb; padding: 8px; text-align: left; }
+    th { background: #f3f4f6; }
+    .error { color: #dc2626; margin-bottom: 12px; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <h1>Employee Management</h1>
+  <div class="status" id="status">Checking API...</div>
+
+  <form id="employee-form">
+    <input id="name" placeholder="Name" required>
+    <input id="email" type="email" placeholder="Email" required>
+    <input id="department" placeholder="Department" required>
+    <input id="role" placeholder="Role" required>
+    <button type="submit" id="submit-btn">Add</button>
+  </form>
+  <div class="error" id="error"></div>
+
+  <table>
+    <thead>
+      <tr><th>ID</th><th>Name</th><th>Email</th><th>Department</th><th>Role</th><th></th></tr>
+    </thead>
+    <tbody id="employee-rows"></tbody>
+  </table>
+
+  <script>
+    // nginx forwards /api/* to the backend service.
+    const API = "/api";
+    let editingId = null;
+
+    const $ = (id) => document.getElementById(id);
+    const fields = ["name", "email", "department", "role"];
+
+    function showError(message) {
+      $("error").textContent = message || "";
+    }
+
+    function escapeHtml(value) {
+      const div = document.createElement("div");
+      div.textContent = value;
+      return div.innerHTML;
+    }
+
+    async function checkHealth() {
+      try {
+        const res = await fetch(`${API}/health`);
+        const data = await res.json();
+        $("status").textContent = `API: ${data.status} | version: ${data.version}`;
+      } catch {
+        $("status").textContent = "API: unreachable";
+      }
+    }
+
+    async function loadEmployees() {
+      try {
+        const res = await fetch(`${API}/employees`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const employees = await res.json();
+        $("employee-rows").innerHTML = employees.map((e) => `
+          <tr>
+            <td>${e.id}</td>
+            <td>${escapeHtml(e.name)}</td>
+            <td>${escapeHtml(e.email)}</td>
+            <td>${escapeHtml(e.department)}</td>
+            <td>${escapeHtml(e.role)}</td>
+            <td>
+              <button class="secondary" onclick='startEdit(${JSON.stringify(e)})'>Edit</button>
+              <button class="danger" onclick="removeEmployee(${e.id})">Delete</button>
+            </td>
+          </tr>`).join("");
+        showError("");
+      } catch (err) {
+        showError(`Could not load employees: ${err.message}`);
+      }
+    }
+
+    function startEdit(employee) {
+      editingId = employee.id;
+      fields.forEach((f) => ($(f).value = employee[f]));
+      $("submit-btn").textContent = "Save";
+    }
+
+    function resetForm() {
+      editingId = null;
+      $("employee-form").reset();
+      $("submit-btn").textContent = "Add";
+    }
+
+    async function removeEmployee(id) {
+      if (!confirm(`Delete employee ${id}?`)) return;
+      const res = await fetch(`${API}/employees/${id}`, { method: "DELETE" });
+      if (res.status !== 204) {
+        showError(`Delete failed: HTTP ${res.status}`);
+        return;
+      }
+      loadEmployees();
+    }
+
+    $("employee-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const body = Object.fromEntries(fields.map((f) => [f, $(f).value.trim()]));
+      const url = editingId ? `${API}/employees/${editingId}` : `${API}/employees`;
+      const method = editingId ? "PUT" : "POST";
+
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        showError(data.error || `Request failed: HTTP ${res.status}`);
+        return;
+      }
+      resetForm();
+      loadEmployees();
+    });
+
+    checkHealth();
+    loadEmployees();
+  </script>
+</body>
+</html>
